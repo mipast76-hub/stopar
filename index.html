@@ -247,7 +247,7 @@ const DEFAULT_APP_DATA = {"nodes": [{"id": "n_022", "name": "Sudice (CZ/PL)", "l
 const DB_STORAGE_KEY = 'stopar_db_v3';
 let APP_DATA = JSON.parse(localStorage.getItem(DB_STORAGE_KEY) || 'null') || DEFAULT_APP_DATA;
 let NODES_BY_ID = Object.fromEntries(APP_DATA.nodes.map(n => [n.id, n]));
-const NODE_ORDER = Object.fromEntries(APP_DATA.nodes.map(n => [n.id, n.order]));
+let NODE_ORDER = Object.fromEntries(APP_DATA.nodes.map(n => [n.id, n.order]));
 
 const STORAGE_KEY = 'stopar_trips_v2';
 const SYNC_CFG_KEY = 'stopar_sync_cfg_v2';
