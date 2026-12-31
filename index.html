@@ -256,7 +256,15 @@ const PENDING_KEY = 'stopar_pending_sync_v2';
 let checkins = [];
 let timerInterval = null;
 let historyTrips = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+const DB_META_KEY = 'stopar_db_meta_v3';
 let pendingSync = JSON.parse(localStorage.getItem(PENDING_KEY) || 'false');
+let dbMeta = JSON.parse(localStorage.getItem(DB_META_KEY) || '{"updatedAt":0}');
+function touchDbMeta() {
+  dbMeta = { updatedAt: Date.now() };
+  localStorage.setItem(DB_META_KEY, JSON.stringify(dbMeta));
+  pendingSync = true;
+  saveLocalState();
+}
 let syncCfg = JSON.parse(localStorage.getItem(SYNC_CFG_KEY) || '{"url":"","key":"","email":"","password":""}');
 
 function haversine(lat1, lon1, lat2, lon2) {
@@ -397,10 +405,53 @@ async function syncWithCloud() {
     });
     if (!resUpsert.ok) throw new Error(`HTTP ${resUpsert.status} při zápisu`);
 
+    // Synchronizace databaze rozcestniku a tras (tabulka app_db, radek id='default')
+    let dbMsg = '';
+    try {
+      const dbGetUrl = `${baseUrl}/rest/v1/app_db?id=eq.default&select=id,updated_at,payload`;
+      const resDbGet = await fetch(dbGetUrl, { headers: buildSupabaseHeaders() });
+      if (resDbGet.ok) {
+        const dbRows = await resDbGet.json();
+        const remoteDb = dbRows && dbRows[0] ? dbRows[0] : null;
+        const remoteTs = Number(remoteDb?.updated_at || 0);
+        const localTs = Number(dbMeta?.updatedAt || 0);
+
+        if (remoteDb && remoteDb.payload && remoteTs > localTs) {
+          APP_DATA = remoteDb.payload;
+          localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(APP_DATA));
+          dbMeta = { updatedAt: remoteTs };
+          localStorage.setItem(DB_META_KEY, JSON.stringify(dbMeta));
+          rebuildMaps();
+          dbMsg = ` · DB stažena z cloudu (${APP_DATA.nodes.length} rozcestníků)`;
+        } else if (localTs > remoteTs || (!remoteDb && APP_DATA)) {
+          const tsToSave = localTs || Date.now();
+          const resDbUpsert = await fetch(`${baseUrl}/rest/v1/app_db?on_conflict=id`, {
+            method: 'POST',
+            headers: {
+              ...buildSupabaseHeaders(),
+              'Prefer': 'resolution=merge-duplicates,return=minimal'
+            },
+            body: JSON.stringify([{ id: 'default', updated_at: tsToSave, payload: APP_DATA }])
+          });
+          if (resDbUpsert.ok) {
+            dbMeta = { updatedAt: tsToSave };
+            localStorage.setItem(DB_META_KEY, JSON.stringify(dbMeta));
+            dbMsg = ` · DB nahrána do cloudu (${APP_DATA.nodes.length} rozcestníků)`;
+          } else {
+            dbMsg = ` · DB sync přeskočen (HTTP ${resDbUpsert.status} – zkontroluj tabulku app_db)`;
+          }
+        }
+      } else if (resDbGet.status === 404) {
+        dbMsg = ' · chybí tabulka app_db v Supabase';
+      }
+    } catch (dbErr) {
+      dbMsg = ` · DB sync chyba: ${dbErr.message}`;
+    }
+
     pendingSync = false;
     saveLocalState();
     renderHistory();
-    showSyncStatus(`Synchronizováno se Supabase (${historyTrips.length} túr).`);
+    showSyncStatus(`Synchronizováno se Supabase (${historyTrips.length} túr)${dbMsg}.`);
   } catch (err) {
     showSyncStatus(`Sync selhal: ${err.message}. Data zůstávají bezpečně v zařízení.`, true);
   }
@@ -738,8 +789,9 @@ document.getElementById('csvFileInput').addEventListener('change', async (e) => 
     if (!nodes.length) throw new Error('Nepodařilo se načíst žádný platný rozcestník.');
     APP_DATA = { ...APP_DATA, nodes };
     localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(APP_DATA));
+    touchDbMeta();
     rebuildMaps();
-    showDbStatus(`Načteno ${nodes.length} rozcestníků z CSV.`);
+    showDbStatus(`Načteno ${nodes.length} rozcestníků z CSV (připraveno k syncu).`);
   } catch (err) {
     showDbStatus(`Chyba CSV: ${err.message}`, true);
   }
@@ -781,6 +833,7 @@ document.getElementById('gpxFileInput').addEventListener('change', async (e) => 
       loss_m: Number(loss.toFixed(1))
     });
     localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(APP_DATA));
+    touchDbMeta();
     rebuildMaps();
     showDbStatus(`Přidána GPX trasa „${routeName}“ (${(dist/1000).toFixed(2)} km, +${Math.round(gain)}/-${Math.round(loss)} m) mezi ${startN.node.name} a ${endN.node.name}.`);
   } catch (err) {
@@ -791,8 +844,9 @@ document.getElementById('gpxFileInput').addEventListener('change', async (e) => 
 document.getElementById('resetDbBtn').addEventListener('click', () => {
   localStorage.removeItem(DB_STORAGE_KEY);
   APP_DATA = JSON.parse(JSON.stringify(DEFAULT_APP_DATA));
+  touchDbMeta();
   rebuildMaps();
-  showDbStatus('Databáze rozcestníků a tras byla obnovena na výchozí stav.');
+  showDbStatus('Databáze rozcestníků a tras byla obnovena na výchozí stav (připraveno k syncu).');
 });
 
 initSelect();
