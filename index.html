@@ -406,6 +406,25 @@ async function syncWithCloud() {
   }
 }
 
+function rebuildMaps() {
+  NODES_BY_ID = Object.fromEntries(APP_DATA.nodes.map(n => [n.id, n]));
+  NODE_ORDER = Object.fromEntries(APP_DATA.nodes.map((n, idx) => [n.id, n.order ?? idx]));
+  const sel = document.getElementById('manualNodeSelect');
+  if (sel) {
+    const prevVal = sel.value;
+    sel.innerHTML = '';
+    APP_DATA.nodes.forEach((n, idx) => {
+      const opt = document.createElement('option');
+      opt.value = n.id;
+      opt.textContent = `${idx + 1}. ${n.name}`;
+      sel.appendChild(opt);
+    });
+    if (prevVal && NODES_BY_ID[prevVal]) sel.value = prevVal;
+  }
+  const st = document.getElementById('dbStats');
+  if (st) st.textContent = `${APP_DATA.nodes.length} rozcestníků · ${APP_DATA.edges.length} úseků`;
+}
+
 function initSelect() { rebuildMaps(); }
 
 function startTimerIfNeeded() {
@@ -699,7 +718,7 @@ document.getElementById('csvFileInput').addEventListener('change', async (e) => 
   try {
     const buf = await file.arrayBuffer();
     let text = new TextDecoder('utf-8').decode(buf);
-    if (text.includes('')) text = new TextDecoder('windows-1250').decode(buf);
+    if (text.includes('\uFFFD')) text = new TextDecoder('windows-1250').decode(buf);
     const lines = text.split(/\r?\n/).filter(l => l.trim());
     if (lines.length < 2) throw new Error('CSV neobsahuje žádné datové řádky.');
     const sep = lines[0].includes(';') ? ';' : ',';
@@ -771,7 +790,7 @@ document.getElementById('gpxFileInput').addEventListener('change', async (e) => 
 
 document.getElementById('resetDbBtn').addEventListener('click', () => {
   localStorage.removeItem(DB_STORAGE_KEY);
-  APP_DATA = structuredClone(DEFAULT_APP_DATA);
+  APP_DATA = JSON.parse(JSON.stringify(DEFAULT_APP_DATA));
   rebuildMaps();
   showDbStatus('Databáze rozcestníků a tras byla obnovena na výchozí stav.');
 });
