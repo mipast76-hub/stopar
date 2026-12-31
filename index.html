@@ -164,6 +164,8 @@
       <button class="btn-ghost" id="importCsvBtn">Import CSV rozcestníků</button>
       <button class="btn-ghost" id="importGpxBtn">Import GPX trasy</button>
       <button class="btn-ghost" id="resetDbBtn">Obnovit výchozí DB</button>
+      <button class="btn-ghost" id="pullDbBtn">Stáhnout DB z cloudu</button>
+      <button class="btn-ghost" id="pushDbBtn">Nahrát DB do cloudu</button>
       <span id="dbStats" class="muted"></span>
       <input id="csvFileInput" type="file" accept=".csv,text/csv" style="display:none" />
       <input id="gpxFileInput" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" style="display:none" />
@@ -363,6 +365,56 @@ function buildSupabaseHeaders() {
   };
 }
 
+async function syncDbDirection(mode = 'auto') {
+  if (!syncCfg.url || !syncCfg.key) {
+    return ' · DB sync přeskočen (chybí URL/klíč)';
+  }
+  const baseUrl = syncCfg.url.replace(/\/+$/, '');
+  const dbGetUrl = `${baseUrl}/rest/v1/app_db?id=eq.default&select=id,updated_at,payload`;
+  const resDbGet = await fetch(dbGetUrl, { headers: buildSupabaseHeaders() });
+  if (!resDbGet.ok) {
+    const errTxt = await resDbGet.text().catch(() => '');
+    return ` · DB chyba čtení (HTTP ${resDbGet.status}${errTxt ? `: ${errTxt.slice(0,80)}` : ''})`;
+  }
+  const dbRows = await resDbGet.json();
+  const remoteDb = dbRows && dbRows[0] ? dbRows[0] : null;
+  const remoteTs = Number(remoteDb?.updated_at || 0);
+  const localTs = Number(dbMeta?.updatedAt || 0);
+
+  if (mode === 'pull' || (mode === 'auto' && remoteDb && remoteDb.payload && remoteTs > localTs)) {
+    if (!remoteDb || !remoteDb.payload) {
+      return ' · v cloudu není žádná DB k stažení';
+    }
+    APP_DATA = remoteDb.payload;
+    localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(APP_DATA));
+    dbMeta = { updatedAt: remoteTs || Date.now() };
+    localStorage.setItem(DB_META_KEY, JSON.stringify(dbMeta));
+    rebuildMaps();
+    return ` · DB stažena z cloudu (${APP_DATA.nodes.length} rozcestníků, ${APP_DATA.edges.length} úseků)`;
+  }
+
+  if (mode === 'push' || (mode === 'auto' && (localTs > remoteTs || !remoteDb))) {
+    const tsToSave = Date.now();
+    const resDbUpsert = await fetch(`${baseUrl}/rest/v1/app_db?on_conflict=id`, {
+      method: 'POST',
+      headers: {
+        ...buildSupabaseHeaders(),
+        'Prefer': 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify([{ id: 'default', updated_at: tsToSave, payload: APP_DATA }])
+    });
+    if (!resDbUpsert.ok) {
+      const errTxt = await resDbUpsert.text().catch(() => '');
+      return ` · DB chyba zápisu (HTTP ${resDbUpsert.status}${errTxt ? `: ${errTxt.slice(0,80)}` : ''})`;
+    }
+    dbMeta = { updatedAt: tsToSave };
+    localStorage.setItem(DB_META_KEY, JSON.stringify(dbMeta));
+    return ` · DB nahrána do cloudu (${APP_DATA.nodes.length} rozcestníků, ${APP_DATA.edges.length} úseků)`;
+  }
+
+  return ` · DB aktuální (${APP_DATA.nodes.length} rozcestníků)`;
+}
+
 async function syncWithCloud() {
   if (!syncCfg.url || !syncCfg.key) {
     showSyncStatus('Zadej Supabase Project URL i API klíč (nebo použij Export/Import JSON).', true);
@@ -405,45 +457,9 @@ async function syncWithCloud() {
     });
     if (!resUpsert.ok) throw new Error(`HTTP ${resUpsert.status} při zápisu`);
 
-    // Synchronizace databaze rozcestniku a tras (tabulka app_db, radek id='default')
     let dbMsg = '';
     try {
-      const dbGetUrl = `${baseUrl}/rest/v1/app_db?id=eq.default&select=id,updated_at,payload`;
-      const resDbGet = await fetch(dbGetUrl, { headers: buildSupabaseHeaders() });
-      if (resDbGet.ok) {
-        const dbRows = await resDbGet.json();
-        const remoteDb = dbRows && dbRows[0] ? dbRows[0] : null;
-        const remoteTs = Number(remoteDb?.updated_at || 0);
-        const localTs = Number(dbMeta?.updatedAt || 0);
-
-        if (remoteDb && remoteDb.payload && remoteTs > localTs) {
-          APP_DATA = remoteDb.payload;
-          localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(APP_DATA));
-          dbMeta = { updatedAt: remoteTs };
-          localStorage.setItem(DB_META_KEY, JSON.stringify(dbMeta));
-          rebuildMaps();
-          dbMsg = ` · DB stažena z cloudu (${APP_DATA.nodes.length} rozcestníků)`;
-        } else if (localTs > remoteTs || (!remoteDb && APP_DATA)) {
-          const tsToSave = localTs || Date.now();
-          const resDbUpsert = await fetch(`${baseUrl}/rest/v1/app_db?on_conflict=id`, {
-            method: 'POST',
-            headers: {
-              ...buildSupabaseHeaders(),
-              'Prefer': 'resolution=merge-duplicates,return=minimal'
-            },
-            body: JSON.stringify([{ id: 'default', updated_at: tsToSave, payload: APP_DATA }])
-          });
-          if (resDbUpsert.ok) {
-            dbMeta = { updatedAt: tsToSave };
-            localStorage.setItem(DB_META_KEY, JSON.stringify(dbMeta));
-            dbMsg = ` · DB nahrána do cloudu (${APP_DATA.nodes.length} rozcestníků)`;
-          } else {
-            dbMsg = ` · DB sync přeskočen (HTTP ${resDbUpsert.status} – zkontroluj tabulku app_db)`;
-          }
-        }
-      } else if (resDbGet.status === 404) {
-        dbMsg = ' · chybí tabulka app_db v Supabase';
-      }
+      dbMsg = await syncDbDirection('auto');
     } catch (dbErr) {
       dbMsg = ` · DB sync chyba: ${dbErr.message}`;
     }
@@ -847,6 +863,26 @@ document.getElementById('resetDbBtn').addEventListener('click', () => {
   touchDbMeta();
   rebuildMaps();
   showDbStatus('Databáze rozcestníků a tras byla obnovena na výchozí stav (připraveno k syncu).');
+});
+
+document.getElementById('pullDbBtn').addEventListener('click', async () => {
+  try {
+    if (syncCfg.email && syncCfg.password) await ensureSupabaseAuth();
+    const msg = await syncDbDirection('pull');
+    showDbStatus(msg.replace(/^ · /, ''));
+  } catch (err) {
+    showDbStatus(`Chyba stahování DB: ${err.message}`, true);
+  }
+});
+
+document.getElementById('pushDbBtn').addEventListener('click', async () => {
+  try {
+    if (syncCfg.email && syncCfg.password) await ensureSupabaseAuth();
+    const msg = await syncDbDirection('push');
+    showDbStatus(msg.replace(/^ · /, ''));
+  } catch (err) {
+    showDbStatus(`Chyba nahrávání DB: ${err.message}`, true);
+  }
 });
 
 initSelect();
