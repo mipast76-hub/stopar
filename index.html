@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Stopař tras v2 (Supabase sync mobil ↔ desktop)</title>
+  <title>Stopař tras v3 (CSV/GPX import + Supabase)</title>
   <style>
     :root {
       --bg: #f4f6f9;
@@ -114,7 +114,7 @@
 <div class="container">
   <div class="row" style="justify-content:space-between; align-items:flex-start">
     <div>
-      <h1>Stopař tras v2 · Supabase</h1>
+      <h1>Stopař tras v3 · Supabase</h1>
       <div class="subtitle">Offline-first zápis v terénu + synchronizace mobil ↔ desktop</div>
     </div>
     <span id="syncBadge" class="badge badge-warn">Jen lokálně</span>
@@ -152,6 +152,23 @@
       <input id="importFileInput" type="file" accept="application/json" style="display:none" />
     </div>
     <div id="syncStatus" class="alert" style="display:none"></div>
+  </div>
+
+  <!-- Správa databáze rozcestníků a GPX tras -->
+  <div class="card">
+    <h2>Databáze rozcestníků a GPX tras</h2>
+    <div class="muted" style="margin-bottom:8px">
+      <strong>Import JSON</strong> slouží jen pro zálohu/přenos <em>historie túr</em>. Pro aktualizaci rozcestníků a tras použij tlačítka níže.
+    </div>
+    <div class="row">
+      <button class="btn-ghost" id="importCsvBtn">Import CSV rozcestníků</button>
+      <button class="btn-ghost" id="importGpxBtn">Import GPX trasy</button>
+      <button class="btn-ghost" id="resetDbBtn">Obnovit výchozí DB</button>
+      <span id="dbStats" class="muted"></span>
+      <input id="csvFileInput" type="file" accept=".csv,text/csv" style="display:none" />
+      <input id="gpxFileInput" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" style="display:none" />
+    </div>
+    <div id="dbStatus" class="alert" style="display:none"></div>
   </div>
 
   <!-- Nastavení -->
@@ -226,8 +243,9 @@
 </div>
 
 <script>
-const APP_DATA = {"nodes": [{"id": "n_022", "name": "Sudice (CZ/PL)", "lat": 50.034111, "lon": 18.084913, "routes": ["122274 modrá"], "dist_to_track_m": 0.5, "order": 0}, {"id": "n_021", "name": "Sudice (BUS)", "lat": 50.031483, "lon": 18.068252, "routes": ["122274 modrá"], "dist_to_track_m": 0.3, "order": 1}, {"id": "n_019", "name": "Rohov (odb., BUS)", "lat": 50.015421, "lon": 18.077127, "routes": ["122274 modrá"], "dist_to_track_m": 1.2, "order": 2}, {"id": "n_020", "name": "Rohov (BUS)", "lat": 50.01555, "lon": 18.07148, "routes": ["122274 modrá"], "dist_to_track_m": 7.6, "order": 3}, {"id": "n_018", "name": "Strahovice (BUS)", "lat": 50.004155, "lon": 18.090081, "routes": ["122274 modrá"], "dist_to_track_m": 0.5, "order": 4}, {"id": "n_017", "name": "Chuchelná (ŽST, BUS)", "lat": 49.988618, "lon": 18.113406, "routes": ["122274 modrá"], "dist_to_track_m": 0.7, "order": 5}, {"id": "n_016", "name": "U vodárny", "lat": 49.970865, "lon": 18.126687, "routes": ["122274 modrá"], "dist_to_track_m": 0.3, "order": 6}, {"id": "n_015", "name": "Bohuslavice (mysl.)", "lat": 49.957996, "lon": 18.136574, "routes": ["122274 modrá"], "dist_to_track_m": 0.6, "order": 7}, {"id": "n_014", "name": "Bohuslavice (BUS)", "lat": 49.943153, "lon": 18.133842, "routes": ["122274 modrá"], "dist_to_track_m": 0.1, "order": 8}, {"id": "n_013", "name": "Bor (lesní školky)", "lat": 49.932776, "lon": 18.159175, "routes": ["122274 modrá"], "dist_to_track_m": 0.0, "order": 9}, {"id": "n_012", "name": "U těžkého opev. SIGNÁL", "lat": 49.932699, "lon": 18.192795, "routes": ["122274 modrá"], "dist_to_track_m": 0.6, "order": 10}, {"id": "n_011", "name": "Darkovičky (okraj)", "lat": 49.93154, "lon": 18.197838, "routes": ["122274 modrá"], "dist_to_track_m": 10.1, "order": 11}, {"id": "n_010", "name": "Těžké opevnění OREL", "lat": 49.927596, "lon": 18.21625, "routes": ["122274 modrá"], "dist_to_track_m": 17.7, "order": 12}, {"id": "n_009", "name": "Darkovičky (BUS)", "lat": 49.915324, "lon": 18.196937, "routes": ["122274 modrá"], "dist_to_track_m": 0.2, "order": 13}, {"id": "n_000", "name": "Hlučín (ŽST)", "lat": 49.900745, "lon": 18.193621, "routes": ["122274 modrá"], "dist_to_track_m": 0.4, "order": 14}, {"id": "n_001", "name": "Hlučín (most)", "lat": 49.889663, "lon": 18.175419, "routes": ["122274 modrá"], "dist_to_track_m": 8.8, "order": 15}, {"id": "n_002", "name": "Děhylov (ŽST)", "lat": 49.881076, "lon": 18.171093, "routes": ["122274 modrá"], "dist_to_track_m": 2.8, "order": 16}, {"id": "n_003", "name": "U řeky Opavy", "lat": 49.856478, "lon": 18.200015, "routes": ["122274 modrá"], "dist_to_track_m": 0.6, "order": 17}, {"id": "n_004", "name": "Martinov (MHD)", "lat": 49.856408, "lon": 18.178861, "routes": ["122274 modrá"], "dist_to_track_m": 0.3, "order": 18}, {"id": "n_005", "name": "Pustkovec (Mlýnek)", "lat": 49.845917, "lon": 18.169631, "routes": ["122274 modrá"], "dist_to_track_m": 0.7, "order": 19}, {"id": "n_006", "name": "Pustkovec (kostel, rozc.)", "lat": 49.841228, "lon": 18.169026, "routes": ["122274 modrá"], "dist_to_track_m": 0.5, "order": 20}, {"id": "n_007", "name": "Poruba - Slovan (MHD)", "lat": 49.834679, "lon": 18.166938, "routes": ["122274 modrá"], "dist_to_track_m": 1.9, "order": 21}, {"id": "n_008", "name": "Poruba,Havlíčkovo náměstí", "lat": 49.831511, "lon": 18.167904, "routes": ["122274 modrá"], "dist_to_track_m": 1.7, "order": 22}], "edges": [{"id": "e_000", "from": "n_022", "to": "n_021", "route": "122274 modrá", "distance_m": 1318.7, "gain_m": 9.8, "loss_m": 5.8}, {"id": "e_001", "from": "n_021", "to": "n_019", "route": "122274 modrá", "distance_m": 2809.6, "gain_m": 25.0, "loss_m": 10.0}, {"id": "e_002", "from": "n_019", "to": "n_020", "route": "122274 modrá", "distance_m": 402.7, "gain_m": 3.5, "loss_m": 0.0}, {"id": "e_003", "from": "n_020", "to": "n_018", "route": "122274 modrá", "distance_m": 2274.3, "gain_m": 5.0, "loss_m": 13.5}, {"id": "e_004", "from": "n_018", "to": "n_017", "route": "122274 modrá", "distance_m": 3039.1, "gain_m": 48.7, "loss_m": 18.7}, {"id": "e_005", "from": "n_017", "to": "n_016", "route": "122274 modrá", "distance_m": 2937.2, "gain_m": 49.8, "loss_m": 54.9}, {"id": "e_006", "from": "n_016", "to": "n_015", "route": "122274 modrá", "distance_m": 1798.3, "gain_m": 44.3, "loss_m": 14.2}, {"id": "e_007", "from": "n_015", "to": "n_014", "route": "122274 modrá", "distance_m": 2153.8, "gain_m": 0.0, "loss_m": 40.0}, {"id": "e_008", "from": "n_014", "to": "n_013", "route": "122274 modrá", "distance_m": 2500.7, "gain_m": 36.8, "loss_m": 4.2}, {"id": "e_009", "from": "n_013", "to": "n_012", "route": "122274 modrá", "distance_m": 2873.3, "gain_m": 20.8, "loss_m": 20.2}, {"id": "e_010", "from": "n_012", "to": "n_011", "route": "122274 modrá", "distance_m": 392.4, "gain_m": 3.0, "loss_m": 0.0}, {"id": "e_011", "from": "n_011", "to": "n_010", "route": "122274 modrá", "distance_m": 1839.7, "gain_m": 10.1, "loss_m": 11.3}, {"id": "e_012", "from": "n_010", "to": "n_009", "route": "122274 modrá", "distance_m": 2178.6, "gain_m": 0.0, "loss_m": 30.6}, {"id": "e_013", "from": "n_009", "to": "n_000", "route": "122274 modrá", "distance_m": 2032.0, "gain_m": 0.6, "loss_m": 0.0}, {"id": "e_014", "from": "n_000", "to": "n_001", "route": "122274 modrá", "distance_m": 1932.2, "gain_m": 0.0, "loss_m": 30.0}, {"id": "e_015", "from": "n_001", "to": "n_002", "route": "122274 modrá", "distance_m": 1095.6, "gain_m": 1.6, "loss_m": 1.7}, {"id": "e_016", "from": "n_002", "to": "n_003", "route": "122274 modrá", "distance_m": 4118.8, "gain_m": 0.1, "loss_m": 6.0}, {"id": "e_017", "from": "n_003", "to": "n_004", "route": "122274 modrá", "distance_m": 1667.3, "gain_m": 19.5, "loss_m": 0.2}, {"id": "e_018", "from": "n_004", "to": "n_005", "route": "122274 modrá", "distance_m": 1523.7, "gain_m": 15.2, "loss_m": 5.0}, {"id": "e_019", "from": "n_005", "to": "n_006", "route": "122274 modrá", "distance_m": 556.6, "gain_m": 1.5, "loss_m": 4.0}, {"id": "e_020", "from": "n_006", "to": "n_007", "route": "122274 modrá", "distance_m": 776.2, "gain_m": 16.2, "loss_m": 1.0}, {"id": "e_021", "from": "n_007", "to": "n_008", "route": "122274 modrá", "distance_m": 484.5, "gain_m": 0.6, "loss_m": 9.0}]};
-const NODES_BY_ID = Object.fromEntries(APP_DATA.nodes.map(n => [n.id, n]));
+const DEFAULT_APP_DATA = {"nodes": [{"id": "n_022", "name": "Sudice (CZ/PL)", "lat": 50.034111, "lon": 18.084913, "routes": ["122274 modrá"], "dist_to_track_m": 0.5, "order": 0}, {"id": "n_021", "name": "Sudice (BUS)", "lat": 50.031483, "lon": 18.068252, "routes": ["122274 modrá"], "dist_to_track_m": 0.3, "order": 1}, {"id": "n_019", "name": "Rohov (odb., BUS)", "lat": 50.015421, "lon": 18.077127, "routes": ["122274 modrá"], "dist_to_track_m": 1.2, "order": 2}, {"id": "n_020", "name": "Rohov (BUS)", "lat": 50.01555, "lon": 18.07148, "routes": ["122274 modrá"], "dist_to_track_m": 7.6, "order": 3}, {"id": "n_018", "name": "Strahovice (BUS)", "lat": 50.004155, "lon": 18.090081, "routes": ["122274 modrá"], "dist_to_track_m": 0.5, "order": 4}, {"id": "n_017", "name": "Chuchelná (ŽST, BUS)", "lat": 49.988618, "lon": 18.113406, "routes": ["122274 modrá"], "dist_to_track_m": 0.7, "order": 5}, {"id": "n_016", "name": "U vodárny", "lat": 49.970865, "lon": 18.126687, "routes": ["122274 modrá"], "dist_to_track_m": 0.3, "order": 6}, {"id": "n_015", "name": "Bohuslavice (mysl.)", "lat": 49.957996, "lon": 18.136574, "routes": ["122274 modrá"], "dist_to_track_m": 0.6, "order": 7}, {"id": "n_014", "name": "Bohuslavice (BUS)", "lat": 49.943153, "lon": 18.133842, "routes": ["122274 modrá"], "dist_to_track_m": 0.1, "order": 8}, {"id": "n_013", "name": "Bor (lesní školky)", "lat": 49.932776, "lon": 18.159175, "routes": ["122274 modrá"], "dist_to_track_m": 0.0, "order": 9}, {"id": "n_012", "name": "U těžkého opev. SIGNÁL", "lat": 49.932699, "lon": 18.192795, "routes": ["122274 modrá"], "dist_to_track_m": 0.6, "order": 10}, {"id": "n_011", "name": "Darkovičky (okraj)", "lat": 49.93154, "lon": 18.197838, "routes": ["122274 modrá"], "dist_to_track_m": 10.1, "order": 11}, {"id": "n_010", "name": "Těžké opevnění OREL", "lat": 49.927596, "lon": 18.21625, "routes": ["122274 modrá"], "dist_to_track_m": 17.7, "order": 12}, {"id": "n_009", "name": "Darkovičky (BUS)", "lat": 49.915324, "lon": 18.196937, "routes": ["122274 modrá"], "dist_to_track_m": 0.2, "order": 13}, {"id": "n_000", "name": "Hlučín (ŽST)", "lat": 49.900745, "lon": 18.193621, "routes": ["122274 modrá"], "dist_to_track_m": 0.4, "order": 14}, {"id": "n_001", "name": "Hlučín (most)", "lat": 49.889663, "lon": 18.175419, "routes": ["122274 modrá"], "dist_to_track_m": 8.8, "order": 15}, {"id": "n_002", "name": "Děhylov (ŽST)", "lat": 49.881076, "lon": 18.171093, "routes": ["122274 modrá"], "dist_to_track_m": 2.8, "order": 16}, {"id": "n_003", "name": "U řeky Opavy", "lat": 49.856478, "lon": 18.200015, "routes": ["122274 modrá"], "dist_to_track_m": 0.6, "order": 17}, {"id": "n_004", "name": "Martinov (MHD)", "lat": 49.856408, "lon": 18.178861, "routes": ["122274 modrá"], "dist_to_track_m": 0.3, "order": 18}, {"id": "n_005", "name": "Pustkovec (Mlýnek)", "lat": 49.845917, "lon": 18.169631, "routes": ["122274 modrá"], "dist_to_track_m": 0.7, "order": 19}, {"id": "n_006", "name": "Pustkovec (kostel, rozc.)", "lat": 49.841228, "lon": 18.169026, "routes": ["122274 modrá"], "dist_to_track_m": 0.5, "order": 20}, {"id": "n_007", "name": "Poruba - Slovan (MHD)", "lat": 49.834679, "lon": 18.166938, "routes": ["122274 modrá"], "dist_to_track_m": 1.9, "order": 21}, {"id": "n_008", "name": "Poruba,Havlíčkovo náměstí", "lat": 49.831511, "lon": 18.167904, "routes": ["122274 modrá"], "dist_to_track_m": 1.7, "order": 22}, {"id": "n_gpx_001", "name": "Cyklistický rozcestník", "lat": 49.840309, "lon": 18.222182, "routes": ["Trasa z U řeky Opavy do Cyklistický rozcestník"], "dist_to_track_m": 0.0, "order": 23}], "edges": [{"id": "e_000", "from": "n_022", "to": "n_021", "route": "122274 modrá", "distance_m": 1318.7, "gain_m": 9.8, "loss_m": 5.8}, {"id": "e_001", "from": "n_021", "to": "n_019", "route": "122274 modrá", "distance_m": 2809.6, "gain_m": 25.0, "loss_m": 10.0}, {"id": "e_002", "from": "n_019", "to": "n_020", "route": "122274 modrá", "distance_m": 402.7, "gain_m": 3.5, "loss_m": 0.0}, {"id": "e_003", "from": "n_020", "to": "n_018", "route": "122274 modrá", "distance_m": 2274.3, "gain_m": 5.0, "loss_m": 13.5}, {"id": "e_004", "from": "n_018", "to": "n_017", "route": "122274 modrá", "distance_m": 3039.1, "gain_m": 48.7, "loss_m": 18.7}, {"id": "e_005", "from": "n_017", "to": "n_016", "route": "122274 modrá", "distance_m": 2937.2, "gain_m": 49.8, "loss_m": 54.9}, {"id": "e_006", "from": "n_016", "to": "n_015", "route": "122274 modrá", "distance_m": 1798.3, "gain_m": 44.3, "loss_m": 14.2}, {"id": "e_007", "from": "n_015", "to": "n_014", "route": "122274 modrá", "distance_m": 2153.8, "gain_m": 0.0, "loss_m": 40.0}, {"id": "e_008", "from": "n_014", "to": "n_013", "route": "122274 modrá", "distance_m": 2500.7, "gain_m": 36.8, "loss_m": 4.2}, {"id": "e_009", "from": "n_013", "to": "n_012", "route": "122274 modrá", "distance_m": 2873.3, "gain_m": 20.8, "loss_m": 20.2}, {"id": "e_010", "from": "n_012", "to": "n_011", "route": "122274 modrá", "distance_m": 392.4, "gain_m": 3.0, "loss_m": 0.0}, {"id": "e_011", "from": "n_011", "to": "n_010", "route": "122274 modrá", "distance_m": 1839.7, "gain_m": 10.1, "loss_m": 11.3}, {"id": "e_012", "from": "n_010", "to": "n_009", "route": "122274 modrá", "distance_m": 2178.6, "gain_m": 0.0, "loss_m": 30.6}, {"id": "e_013", "from": "n_009", "to": "n_000", "route": "122274 modrá", "distance_m": 2032.0, "gain_m": 0.6, "loss_m": 0.0}, {"id": "e_014", "from": "n_000", "to": "n_001", "route": "122274 modrá", "distance_m": 1932.2, "gain_m": 0.0, "loss_m": 30.0}, {"id": "e_015", "from": "n_001", "to": "n_002", "route": "122274 modrá", "distance_m": 1095.6, "gain_m": 1.6, "loss_m": 1.7}, {"id": "e_016", "from": "n_002", "to": "n_003", "route": "122274 modrá", "distance_m": 4118.8, "gain_m": 0.1, "loss_m": 6.0}, {"id": "e_017", "from": "n_003", "to": "n_004", "route": "122274 modrá", "distance_m": 1667.3, "gain_m": 19.5, "loss_m": 0.2}, {"id": "e_018", "from": "n_004", "to": "n_005", "route": "122274 modrá", "distance_m": 1523.7, "gain_m": 15.2, "loss_m": 5.0}, {"id": "e_019", "from": "n_005", "to": "n_006", "route": "122274 modrá", "distance_m": 556.6, "gain_m": 1.5, "loss_m": 4.0}, {"id": "e_020", "from": "n_006", "to": "n_007", "route": "122274 modrá", "distance_m": 776.2, "gain_m": 16.2, "loss_m": 1.0}, {"id": "e_021", "from": "n_007", "to": "n_008", "route": "122274 modrá", "distance_m": 484.5, "gain_m": 0.6, "loss_m": 9.0}, {"id": "e_gpx_001", "from": "n_003", "to": "n_gpx_001", "route": "Trasa z U řeky Opavy do Cyklistický rozcestník", "distance_m": 3951.5, "gain_m": 2.5, "loss_m": 6.5}]};
+const DB_STORAGE_KEY = 'stopar_db_v3';
+let APP_DATA = JSON.parse(localStorage.getItem(DB_STORAGE_KEY) || 'null') || DEFAULT_APP_DATA;st NODES_BY_ID = Object.fromEntries(APP_DATA.nodes.map(n => [n.id, n]));
 const NODE_ORDER = Object.fromEntries(APP_DATA.nodes.map(n => [n.id, n.order]));
 
 const STORAGE_KEY = 'stopar_trips_v2';
@@ -387,15 +405,7 @@ async function syncWithCloud() {
   }
 }
 
-function initSelect() {
-  const sel = document.getElementById('manualNodeSelect');
-  APP_DATA.nodes.forEach(n => {
-    const opt = document.createElement('option');
-    opt.value = n.id;
-    opt.textContent = `${n.order + 1}. ${n.name}`;
-    sel.appendChild(opt);
-  });
-}
+function initSelect() { rebuildMaps(); }
 
 function startTimerIfNeeded() {
   if (timerInterval || checkins.length === 0) return;
@@ -665,6 +675,106 @@ document.getElementById('syncUrl').value = syncCfg.url || '';
 document.getElementById('syncKey').value = syncCfg.key || '';
 document.getElementById('sbEmail').value = syncCfg.email || '';
 document.getElementById('sbPassword').value = syncCfg.password || '';
+
+function showDbStatus(msg, isWarn=false) {
+  const box = document.getElementById('dbStatus');
+  box.style.display = 'block';
+  box.className = isWarn ? 'alert alert-warn' : 'alert';
+  box.textContent = msg;
+}
+
+function parseGpsString(raw) {
+  const m = String(raw || '').match(/([0-9.]+)\s*([NS]),?\s*([0-9.]+)\s*([EW])/i);
+  if (!m) return null;
+  const lat = parseFloat(m[1]) * (m[2].toUpperCase() === 'S' ? -1 : 1);
+  const lon = parseFloat(m[3]) * (m[4].toUpperCase() === 'W' ? -1 : 1);
+  return { lat, lon };
+}
+
+document.getElementById('importCsvBtn').addEventListener('click', () => document.getElementById('csvFileInput').click());
+document.getElementById('csvFileInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const buf = await file.arrayBuffer();
+    let text = new TextDecoder('utf-8').decode(buf);
+    if (text.includes('')) text = new TextDecoder('windows-1250').decode(buf);
+    const lines = text.split(/\r?\n/).filter(l => l.trim());
+    if (lines.length < 2) throw new Error('CSV neobsahuje žádné datové řádky.');
+    const sep = lines[0].includes(';') ? ';' : ',';
+    const headers = lines[0].split(sep).map(h => h.trim().toLowerCase());
+    const idxName = headers.findIndex(h => h.includes('název') || h.includes('nazev') || h === 'name');
+    const idxGps = headers.findIndex(h => h.includes('gps'));
+    const idxRoutes = headers.findIndex(h => h.includes('trasy') || h.includes('routes'));
+    const nodes = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(sep);
+      const name = (cols[idxName] || '').trim();
+      const gps = parseGpsString(cols[idxGps]);
+      if (!name || !gps) continue;
+      const routes = idxRoutes >= 0 ? String(cols[idxRoutes] || '').split(',').map(s => s.trim()).filter(Boolean) : [];
+      nodes.push({ id: `n_csv_${i}`, name, lat: gps.lat, lon: gps.lon, routes, dist_to_track_m: 0, order: nodes.length });
+    }
+    if (!nodes.length) throw new Error('Nepodařilo se načíst žádný platný rozcestník.');
+    APP_DATA = { ...APP_DATA, nodes };
+    localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(APP_DATA));
+    rebuildMaps();
+    showDbStatus(`Načteno ${nodes.length} rozcestníků z CSV.`);
+  } catch (err) {
+    showDbStatus(`Chyba CSV: ${err.message}`, true);
+  }
+});
+
+document.getElementById('importGpxBtn').addEventListener('click', () => document.getElementById('gpxFileInput').click());
+document.getElementById('gpxFileInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const xml = new DOMParser().parseFromString(await file.text(), 'application/xml');
+    const pts = Array.from(xml.querySelectorAll('trkpt')).map(pt => ({
+      lat: parseFloat(pt.getAttribute('lat')),
+      lon: parseFloat(pt.getAttribute('lon')),
+      ele: parseFloat(pt.querySelector('ele')?.textContent || '0')
+    })).filter(p => !Number.isNaN(p.lat) && !Number.isNaN(p.lon));
+    if (pts.length < 2) throw new Error('GPX neobsahuje alespoň 2 body trasy.');
+    let dist = 0, gain = 0, loss = 0;
+    for (let i = 1; i < pts.length; i++) {
+      dist += haversine(pts[i-1].lat, pts[i-1].lon, pts[i].lat, pts[i].lon);
+      const diff = pts[i].ele - pts[i-1].ele;
+      if (diff > 0) gain += diff; else loss += Math.abs(diff);
+    }
+    const nearest = (pt) => {
+      let best = APP_DATA.nodes[0], bestD = Infinity;
+      APP_DATA.nodes.forEach(n => { const d = haversine(pt.lat, pt.lon, n.lat, n.lon); if (d < bestD) { bestD = d; best = n; } });
+      return { node: best, dist: bestD };
+    };
+    const startN = nearest(pts[0]);
+    const endN = nearest(pts[pts.length - 1]);
+    const routeName = xml.querySelector('trk > name')?.textContent?.trim() || file.name.replace(/\.gpx$/i, '');
+    APP_DATA.edges.push({
+      id: `e_gpx_${Date.now()}`,
+      from: startN.node.id,
+      to: endN.node.id,
+      route: routeName,
+      distance_m: Number(dist.toFixed(1)),
+      gain_m: Number(gain.toFixed(1)),
+      loss_m: Number(loss.toFixed(1))
+    });
+    localStorage.setItem(DB_STORAGE_KEY, JSON.stringify(APP_DATA));
+    rebuildMaps();
+    showDbStatus(`Přidána GPX trasa „${routeName}“ (${(dist/1000).toFixed(2)} km, +${Math.round(gain)}/-${Math.round(loss)} m) mezi ${startN.node.name} a ${endN.node.name}.`);
+  } catch (err) {
+    showDbStatus(`Chyba GPX: ${err.message}`, true);
+  }
+});
+
+document.getElementById('resetDbBtn').addEventListener('click', () => {
+  localStorage.removeItem(DB_STORAGE_KEY);
+  APP_DATA = structuredClone(DEFAULT_APP_DATA);
+  rebuildMaps();
+  showDbStatus('Databáze rozcestníků a tras byla obnovena na výchozí stav.');
+});
+
 initSelect();
 updateSyncUi();
 renderHistory();
